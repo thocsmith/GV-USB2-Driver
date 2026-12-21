@@ -65,6 +65,10 @@ int gvusb2_video_stop(struct gvusb2 *gv);
 /* Claims the audio interface and enables the I2S ADC path
  * (48 kHz, 16-bit LE, stereo, raw PCM on EP 0x84). */
 int gvusb2_audio_init(struct gvusb2 *gv);
+/* Only the register half of gvusb2_audio_init: powers up the ADC path
+ * without claiming the interface. Used when the system's USB audio driver
+ * (usbaudiod on macOS 26) owns interface 2 and streams it as an input. */
+int gvusb2_audio_enable(struct gvusb2 *gv);
 
 /* Picture controls (TW9910 regs 0x10-0x15), in gvcap's units:
  *   brightness -128..127 (reg 0x10, two's complement, 0 = none)

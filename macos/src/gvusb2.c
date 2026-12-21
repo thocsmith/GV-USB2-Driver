@@ -377,6 +377,12 @@ int gvusb2_audio_init(struct gvusb2 *gv)
 			libusb_strerror(ret));
 		return ret;
 	}
+	return gvusb2_audio_enable(gv);
+}
+
+int gvusb2_audio_enable(struct gvusb2 *gv)
+{
+	int ret;
 
 	/* audio GPIO pins to output, ADC out of reset */
 	if ((ret = gvusb2_set_reg_mask(gv, 0x0002, 0x30, 0x30)) < 0 ||
