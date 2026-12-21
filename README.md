@@ -18,6 +18,8 @@ tapes:
 It needs no kernel extension, no driver install and no root. See
 [GV Capture app](#gv-capture-app).
 
+![GV Capture: preview on the left; source, picture, deinterlacing, tape and recording settings on the right](docs/gv-capture.jpg)
+
 | Platform | What | Folder |
 |---|---|---|
 | Linux | Kernel driver: V4L2 video device + ALSA sound card | [`linux/`](linux/) |
