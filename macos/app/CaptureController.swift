@@ -20,13 +20,14 @@ final class CaptureController: ObservableObject {
     enum RecState: Equatable { case idle, recording, finishing }
 
     enum StopReason {
-        case user, timeLimit, endOfTape, deviceLost, error(String), quit
+        case user, timeLimit, endOfTape, diskFull, deviceLost, error(String), quit
 
         var record: String {
             switch self {
             case .user: return "stopped by user"
             case .timeLimit: return "time limit"
             case .endOfTape: return "end of tape detected"
+            case .diskFull: return "disk nearly full"
             case .deviceLost: return "device disconnected"
             case .error(let m): return "error: " + m
             case .quit: return "app quit"
@@ -113,7 +114,9 @@ final class CaptureController: ObservableObject {
     @Published private(set) var pictureDefaults: [Int]?
 
     // ---- recording ----
-    @Published private(set) var recState: RecState = .idle
+    @Published private(set) var recState: RecState = .idle {
+        didSet { updateAwake() }
+    }
     @Published private(set) var recElapsed: Double = 0
     @Published private(set) var recBytes: Int64 = 0
     @Published private(set) var recDuplicated: UInt64 = 0
@@ -122,6 +125,12 @@ final class CaptureController: ObservableObject {
     @Published private(set) var lastRecording: URL?
     @Published private(set) var lastStopReason: String?
     @Published private(set) var freeSpace: Int64?
+    /// Space that can be written right now (excludes purgeable space, which
+    /// macOS may not free in time for a recording); recordings stop below
+    /// `diskReserve`.
+    private var writableSpace: Int64?
+    static let diskReserve: Int64 = 2_000_000_000
+    private var awakeActivity: NSObjectProtocol?
     /// seconds the picture has been blank, while an auto-stop is counting
     @Published private(set) var blankFor: Double = 0
     @Published private(set) var autoStopArmed = false
@@ -130,7 +139,9 @@ final class CaptureController: ObservableObject {
     @Published var alert: AlertInfo?
 
     // ---- file check ----
-    @Published private(set) var checkProgress: Double?
+    @Published private(set) var checkProgress: Double? {
+        didSet { updateAwake() }
+    }
     @Published private(set) var checks: [FileCheck] = []
     @Published private(set) var checkedFile: URL?
 
@@ -365,6 +376,9 @@ final class CaptureController: ObservableObject {
                 stopRecording(.error("ffmpeg stopped unexpectedly."))
             } else if stopAfter != .never && recElapsed >= Double(stopAfter.rawValue * 60) {
                 stopRecording(.timeLimit)
+            } else if let w = writableSpace, w < Self.diskReserve {
+                NSSound(named: "Basso")?.play()
+                stopRecording(.diskFull)
             } else if autoStopArmed && detector.blankFor >= Double(autoStop.rawValue) {
                 NSSound(named: "Glass")?.play()
                 stopRecording(.endOfTape)
@@ -446,6 +460,7 @@ final class CaptureController: ObservableObject {
             alert = AlertInfo(title: "Cannot use the recordings folder", message: error.localizedDescription)
             return
         }
+        guard confirmDiskSpace() else { return }
         let url = folder.appendingPathComponent("\(recordingName()).\(format.fileExtension)")
         let args = format.ffmpegArguments(standard: standard, output: url.path)
 
@@ -542,6 +557,7 @@ final class CaptureController: ObservableObject {
                     switch reason {
                     case .endOfTape: return "Stopped at the end of the tape"
                     case .timeLimit: return "Stopped at the time limit"
+                    case .diskFull: return "Stopped because the disk was nearly full"
                     default: return failure == nil ? nil : "Stopped because of an error"
                     }
                 }()
@@ -780,8 +796,58 @@ final class CaptureController: ObservableObject {
         while !FileManager.default.fileExists(atPath: probe.path) && probe.pathComponents.count > 1 {
             probe.deleteLastPathComponent()
         }
-        let v = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        let v = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey,
+                                                    .volumeAvailableCapacityKey])
         freeSpace = v?.volumeAvailableCapacityForImportantUsage
+        let plain = v?.volumeAvailableCapacity.map { Int64($0) }
+        switch (freeSpace, plain) {
+        case let (a?, b?): writableSpace = min(a, b)
+        case let (a, b): writableSpace = a ?? b
+        }
+    }
+
+    /// Minutes of recording, in the current format, that fit before the
+    /// recording would stop for lack of space.
+    var recordingMinutesLeft: Int? {
+        guard let w = writableSpace else { return nil }
+        return Int(max(0, Double(w - Self.diskReserve)) / format.bytesPerHour * 60)
+    }
+
+    /// Before recording: warn if the tape may not fit. True to go ahead.
+    private func confirmDiskSpace() -> Bool {
+        updateFreeSpace()
+        guard let minutes = recordingMinutesLeft else { return true }
+        let wanted = max(120, stopAfter == .never ? 0 : stopAfter.rawValue)
+        if minutes >= wanted { return true }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        if minutes < 1 {
+            a.messageText = "The recordings disk is full"
+            a.informativeText = "There is no room to record. Free some space or choose another folder, for example on an external drive."
+            a.addButton(withTitle: "OK")
+            a.runModal()
+            return false
+        }
+        a.messageText = "Room for only about \(minutes) minutes"
+        a.informativeText = "The recordings disk has room for about \(minutes) minutes of \(format.shortTitle). A 2-hour tape needs about \(Int(format.bytesPerHour * 2 / 1e9)) GB. If the disk fills, the recording stops and the file is kept.\n\nTo record whole tapes, choose a folder on an external drive."
+        a.addButton(withTitle: "Record Anyway")
+        a.addButton(withTitle: "Cancel")
+        return a.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Keeps the Mac from going to sleep while recording or checking a file.
+    /// (Closing a MacBook's lid still sleeps it, unless it is on power with
+    /// an external display.)
+    private func updateAwake() {
+        let busy = recState != .idle || checkProgress != nil
+        if busy && awakeActivity == nil {
+            awakeActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled],
+                reason: "Recording a tape")
+        } else if !busy, let a = awakeActivity {
+            ProcessInfo.processInfo.endActivity(a)
+            awakeActivity = nil
+        }
     }
 
     // MARK: - quitting

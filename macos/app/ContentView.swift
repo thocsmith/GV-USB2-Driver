@@ -419,7 +419,15 @@ private struct RecordingSection: View {
                     .disabled(c.recState != .idle)
             }
             if let free = c.freeSpace {
-                Caption("\(bytes(free)) free")
+                if let m = c.recordingMinutesLeft {
+                    let room = m >= 120 ? String(format: "%.0f hours", Double(m) / 60) : "\(m) min"
+                    Text("\(bytes(free)) free · room for about \(room) of \(c.format.shortTitle)")
+                        .font(.caption)
+                        .foregroundColor(m < 120 ? .orange : .secondary)
+                        .help("Recordings stop safely, keeping the file, when less than 2 GB is left")
+                } else {
+                    Caption("\(bytes(free)) free")
+                }
             }
 
             Picker("End of tape", selection: $c.autoStop) {

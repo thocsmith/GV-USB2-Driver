@@ -1,9 +1,9 @@
 # GV-USB2 drivers
 
 
-Open-source drivers for the I-O DATA **GV-USB2**, a USB 2.0 standard-definition
-capture device with composite and S-Video inputs and stereo audio
-(USB ID `04bb:0532`). I-O DATA only ships Windows drivers.
+Open-source **macOS and Linux** drivers for the I-O DATA **GV-USB2**, a USB 2.0
+standard-definition capture device with composite and S-Video inputs and stereo
+audio (USB ID `04bb:0532`). I-O DATA only ships Windows drivers.
 
 This fork adds **GV Capture**, a Mac app for archiving VHS and other analog
 tapes:
@@ -15,8 +15,8 @@ tapes:
   restoration work
 - an optional read-back check with a SHA-256 checksum
 
-It needs no kernel extension, no driver install and no root. See
-[GV Capture app](#gv-capture-app).
+It needs no kernel extension, no driver install and no root. Tested on an
+M1 Pro MacBook Pro running macOS 26. See [GV Capture app](#gv-capture-app).
 
 ![GV Capture: preview on the left; source, picture, deinterlacing, tape and recording settings on the right](docs/gv-capture.jpg)
 
@@ -97,7 +97,14 @@ It finds the GV-USB2 when it is plugged in and shows:
 | H.264 (`.mp4`) | Deinterlaced to 59.94 fps, cropped to the 704-sample active picture, square pixels, AAC. For sharing. |
 
 Recordings go to `~/Movies/GV Capture` by default, named after the tape label
-if you enter one. Quitting while recording finishes the file properly. Frames
+if you enter one. Quitting while recording finishes the file properly.
+
+FFV1 takes about 22 GB an hour, so a 2-hour tape needs about 45 GB: record to
+an external drive. The sidebar shows how many minutes fit. If there is room
+for less than 2 hours, the app warns when you press Record. A recording stops
+safely, keeping the file, when less than 2 GB is left. While recording or
+checking a file the app keeps the Mac awake, but closing a MacBook's lid
+still puts it to sleep unless it is on power with an external display. Frames
 are kept on the USB clock exactly as in gvcap, so audio stays in sync; the
 status line counts any repeated or dropped frames.
 
@@ -260,7 +267,7 @@ Not yet tested:
 - macOS 12 Monterey (Mac Pro 6,1). The code targets 12.3, but Homebrew's libusb
   is built for the macOS it was installed on, so build on that machine or link a
   static libusb.
-GV Capture was tested on an Apple Silicon MacBook Pro (macOS 26) with a JVC
+GV Capture was tested on an M1 Pro MacBook Pro (Apple Silicon, macOS 26) with a JVC
 HR-S7600U on S-Video. Picture, audio through the system input, and FFV1
 recording work: a 91-second recording had every frame, audio within 17 ms of the
 video length, and the correct field order. The file check gives the same results

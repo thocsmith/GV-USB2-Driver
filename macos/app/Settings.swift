@@ -55,6 +55,23 @@ enum RecordingFormat: String, CaseIterable, Identifiable {
         case .h264: return "H.264, deinterlaced (.mp4)"
         }
     }
+    var shortTitle: String {
+        switch self {
+        case .ffv1: return "FFV1"
+        case .prores: return "ProRes"
+        case .h264: return "H.264"
+        }
+    }
+    /// Rough file growth, a little on the high side: FFV1 measured 22 GB/h
+    /// on worn VHS (noisier tapes compress worse); ProRes 422 HQ at SD is
+    /// about 63 Mbit/s; H.264 at CRF 18 about 5 Mbit/s.
+    var bytesPerHour: Double {
+        switch self {
+        case .ffv1: return 25e9
+        case .prores: return 30e9
+        case .h264: return 3e9
+        }
+    }
     var fileExtension: String {
         switch self {
         case .ffv1: return "mkv"
